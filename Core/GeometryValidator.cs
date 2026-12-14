@@ -47,7 +47,8 @@ namespace GeometryQCAddIn.Core
                 new SnapIssueCheck(),
                 new RedundantVertexCheck(),
                 new JunctionVertexCheck(),
-                new FlatPseudoArcCheck()
+                new FlatPseudoArcCheck(),
+                new ReconstructedTopologyCheck()
             };
         }
 
@@ -219,6 +220,7 @@ namespace GeometryQCAddIn.Core
 
                 // Step 4: Verification & Deduplication Pipeline
                 progressService?.Report(95.0, "Verifying issues and removing duplicates...");
+                await QueuedTask.Run(() => GeometryQCAddIn.Core.Topology.ReconstructedTopologyEngine.FilterAlreadyReportedIssues(rawIssues));
                 var verifiedIssues = DeduplicateAndVerifyIssues(rawIssues, context);
                 result.Issues.AddRange(verifiedIssues);
 
@@ -320,6 +322,11 @@ namespace GeometryQCAddIn.Core
                     long gX = (long)Math.Round(issue.Location.X * 50.0);
                     long gY = (long)Math.Round(issue.Location.Y * 50.0);
                     issueKey = $"{issue.CheckId}##{issue.LayerUri}##{issue.Oid}##{gX}_{gY}";
+                }
+                else if (issue.CheckId == "CHK_SNAP")
+                {
+                    // Never repeat Snap issues that have identical (X, Y) coordinates
+                    issueKey = $"{issue.CheckId}##{issue.Location.X:G17}_{issue.Location.Y:G17}";
                 }
                 else if (issue.Oid.HasValue && issue.RelatedOids.Count > 0)
                 {

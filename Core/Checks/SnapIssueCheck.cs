@@ -30,6 +30,7 @@ namespace GeometryQCAddIn.Core.Checks
                 var sr = context.SpatialReference;
                 double snapToleranceCm = context.Settings.SnapToleranceCm;
                 var reportedPairs = new HashSet<string>();
+                var reportedCoordinates = new HashSet<(double X, double Y)>();
 
                 // Pre-map feature parts to identify closing duplicate vertices and ring lengths
                 var featurePartCounts = new Dictionary<string, List<int>>();
@@ -128,6 +129,12 @@ namespace GeometryQCAddIn.Core.Checks
                         string pairKey = $"{idA}##{idB}";
                         if (reportedPairs.Add(pairKey))
                         {
+                            // Prevent duplicate Snap issues at identical (X, Y) coordinates
+                            if (!reportedCoordinates.Add((vA.Point.X, vA.Point.Y)))
+                            {
+                                continue;
+                            }
+
                             var (distVal, unit) = UnitConverter.FormatLinearDistance(dist, sr, vA.Point);
 
                             issues.Add(new IssueResult

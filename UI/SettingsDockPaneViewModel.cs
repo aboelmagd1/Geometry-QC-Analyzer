@@ -313,6 +313,45 @@ namespace GeometryQCAddIn.UI
             set { _settings.FlatArcAreaToleranceCm2 = value; NotifyPropertyChanged(); SaveSettings(); }
         }
 
+        // 12. Reconstructed Topology & Duplicate Parcels (Isolated Settings)
+        private readonly ReconstructedTopologySettings _topoSettings = ReconstructedTopologySettings.Instance;
+
+        public bool CheckReconstructedTopology
+        {
+            get => _topoSettings.IsEnabled;
+            set { _topoSettings.IsEnabled = value; NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
+        public bool TopoEnableOverlaps
+        {
+            get => _topoSettings.EnableOverlapDetection;
+            set { _topoSettings.EnableOverlapDetection = value; NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
+        public bool TopoEnableGaps
+        {
+            get => _topoSettings.EnableGapDetection;
+            set { _topoSettings.EnableGapDetection = value; NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
+        public bool TopoEnableDuplicates
+        {
+            get => _topoSettings.EnableDuplicateDetection;
+            set { _topoSettings.EnableDuplicateDetection = value; NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
+        public int TopoAreaDecimalPrecision
+        {
+            get => _topoSettings.AreaDecimalPrecision;
+            set { _topoSettings.AreaDecimalPrecision = Math.Clamp(value, 0, 6); NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
+        public int TopoDisplacementDecimalPrecision
+        {
+            get => _topoSettings.DisplacementDecimalPrecision;
+            set { _topoSettings.DisplacementDecimalPrecision = Math.Clamp(value, 0, 6); NotifyPropertyChanged(); _topoSettings.Save(); }
+        }
+
         public ICommand ResetDefaultsCommand { get; }
 
         public SettingsDockPaneViewModel()
@@ -367,6 +406,7 @@ namespace GeometryQCAddIn.UI
             _settings.FlatArcSagittaToleranceCm = 0.01; // 0.01 cm (0.1 mm)
             _settings.FlatArcAreaToleranceCm2 = 10.0; // 10.0 cm²
 
+            _topoSettings.ResetToDefaults();
             SaveSettings();
 
             // Refresh all properties

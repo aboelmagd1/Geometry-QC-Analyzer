@@ -105,6 +105,29 @@ namespace GeometryQCAddIn.Graphics
                     return SymbolFactory.Instance.ConstructLineSymbol(
                         GetColor(0, 206, 209, 100.0, transparencyPercent), 3.0, SimpleLineStyle.Dash);
 
+                case "CHK_RECONSTRUCTED_TOPOLOGY":
+                    if (string.Equals(issueType, "Duplicated", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var dupOutline = SymbolFactory.Instance.ConstructStroke(
+                            GetColor(148, 0, 211, 100.0, transparencyPercent), 2.5, SimpleLineStyle.Solid);
+                        return SymbolFactory.Instance.ConstructPolygonSymbol(
+                            GetColor(148, 0, 211, 40.0, transparencyPercent), SimpleFillStyle.DiagonalCross, dupOutline);
+                    }
+                    else if (string.Equals(issueType, "Gap", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var gapOutline = SymbolFactory.Instance.ConstructStroke(
+                            GetColor(255, 193, 7, 100.0, transparencyPercent), 2.0, SimpleLineStyle.Dash);
+                        return SymbolFactory.Instance.ConstructPolygonSymbol(
+                            GetColor(255, 235, 59, 45.0, transparencyPercent), SimpleFillStyle.Solid, gapOutline);
+                    }
+                    else
+                    {
+                        var ovOutline = SymbolFactory.Instance.ConstructStroke(
+                            GetColor(220, 20, 60, 100.0, transparencyPercent), 2.0, SimpleLineStyle.Solid);
+                        return SymbolFactory.Instance.ConstructPolygonSymbol(
+                            GetColor(220, 20, 60, 40.0, transparencyPercent), SimpleFillStyle.Solid, ovOutline);
+                    }
+
                 default:
                     return SymbolFactory.Instance.ConstructPointSymbol(
                         GetColor(255, 69, 0, 100.0, transparencyPercent), 8.0, SimpleMarkerStyle.Circle);

@@ -159,6 +159,20 @@
                     <TextBox Text="{Binding FlatArcAreaToleranceCm2, UpdateSourceTrigger=PropertyChanged}" ToolTip="Maximum enclosed circular segment area in sq cm (Default: 10.0 sq cm)" Style="{DynamicResource ThemeAwareTextBoxStyle}" Width="70" Height="22"/>
                 </StackPanel>
 
+                <!-- 12. Reconstructed Topology & Duplicate Parcels -->
+                <CheckBox Content="12. Reconstructed Topology &amp; Duplicates" IsChecked="{Binding CheckReconstructedTopology}" Margin="0,6,0,2" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                <StackPanel Margin="20,0,0,4" IsEnabled="{Binding CheckReconstructedTopology}">
+                    <CheckBox Content="Detect Overlaps" IsChecked="{Binding TopoEnableOverlaps}" Margin="0,2" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <CheckBox Content="Detect Gaps" IsChecked="{Binding TopoEnableGaps}" Margin="0,2" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <CheckBox Content="Detect Duplicate / Coincident Parcels" IsChecked="{Binding TopoEnableDuplicates}" Margin="0,2" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                        <TextBlock Text="Area Decimals: " Style="{DynamicResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                        <TextBox Text="{Binding TopoAreaDecimalPrecision, UpdateSourceTrigger=PropertyChanged}" ToolTip="Decimal places for area rounding (Default: 2)" Style="{DynamicResource ThemeAwareTextBoxStyle}" Width="45" Height="22"/>
+                        <TextBlock Text="  Disp Decimals: " Style="{DynamicResource SecondaryTextStyle}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <TextBox Text="{Binding TopoDisplacementDecimalPrecision, UpdateSourceTrigger=PropertyChanged}" ToolTip="Decimal places for displacement rounding in meters (Default: 3)" Style="{DynamicResource ThemeAwareTextBoxStyle}" Width="45" Height="22"/>
+                    </StackPanel>
+                </StackPanel>
+
             </StackPanel>
         </ScrollViewer>
 
