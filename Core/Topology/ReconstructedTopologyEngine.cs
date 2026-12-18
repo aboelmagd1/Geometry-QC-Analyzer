@@ -232,9 +232,24 @@ namespace GeometryQCAddIn.Core.Topology
                             continue;
                         }
 
+                        // Refine face geometry directly from the covering original parcels so true curves (Arc/Bezier) and precision are preserved
+                        var exactOverlapPoly = ExtractTrueCurveOverlapGeometry(facePoly, coveringParcels, sr, minOverlapSqM, minThickness);
+                        if (exactOverlapPoly == null || exactOverlapPoly.IsEmpty)
+                        {
+                            // Face was a densification artifact along a curved shared boundary
+                            continue;
+                        }
+
+                        var exactRepPoint = GeometryEngine.Instance.LabelPoint(exactOverlapPoly) ?? exactOverlapPoly.Extent.Center;
+                        double exactAreaSqM = UnitConverter.MapUnitsToSqMeters(Math.Abs(exactOverlapPoly.Area), sr, exactRepPoint);
+                        if (exactAreaSqM < minOverlapSqM)
+                        {
+                            continue;
+                        }
+
                         var orderedOids = coveringParcels.Select(p => p.Oid).Distinct().OrderBy(id => id).ToList();
                         var primary = coveringParcels.OrderBy(p => p.Oid).First();
-                        double roundedArea = Math.Round(faceAreaSqM, areaDecimals, MidpointRounding.AwayFromZero);
+                        double roundedArea = Math.Round(exactAreaSqM, areaDecimals, MidpointRounding.AwayFromZero);
 
                         results.Add(new ReconstructedTopologyIssueResult
                         {
@@ -247,20 +262,35 @@ namespace GeometryQCAddIn.Core.Topology
                             CoveringParcelCount = coveringCount,
                             ReconstructedFaceId = faceId,
                             IssueAreaSqMeters = roundedArea,
-                            DetectionMethod = "ReconstructedTopologyFace",
+                            DetectionMethod = "ReconstructedTopologyFace + ExactCurveIntersection",
                             LayerName = primary.LayerName,
                             LayerUri = primary.LayerUri,
-                            Location = repPoint,
-                            IssueGeometry = facePoly,
-                            Value = Math.Round(faceAreaSqM, 4),
+                            Location = exactRepPoint,
+                            IssueGeometry = exactOverlapPoly,
+                            Value = Math.Round(exactAreaSqM, 4),
                             Unit = "m²",
                             Severity = nameof(IssueSeverity.Error),
-                            Description = $"Reconstructed Face #{faceId} covered by {coveringCount} parcels (OIDs: {string.Join(", ", orderedOids)}). Overlap Area: {faceAreaSqM:F4} m²."
+                            Description = $"Reconstructed Face #{faceId} covered by {coveringCount} parcels (OIDs: {string.Join(", ", orderedOids)}). Overlap Area: {exactAreaSqM:F4} m²."
                         });
                     }
                     else // coveringCount == 0 -> Reconstructed Gap face (uncovered by any original parcel)
                     {
                         if (!topoSettings.EnableGapDetection || faceAreaSqM < minGapSqM)
+                        {
+                            continue;
+                        }
+
+                        // Refine gap geometry from surrounding original parcels so true curves (Arc/Bezier) and precision are preserved
+                        var exactGapPoly = ExtractTrueCurveGapGeometry(facePoly, context, sr, minGapSqM, minThickness);
+                        if (exactGapPoly == null || exactGapPoly.IsEmpty)
+                        {
+                            // Face was a densification artifact along a curved shared boundary
+                            continue;
+                        }
+
+                        var exactRepPoint = GeometryEngine.Instance.LabelPoint(exactGapPoly) ?? exactGapPoly.Extent.Center;
+                        double exactAreaSqM = UnitConverter.MapUnitsToSqMeters(Math.Abs(exactGapPoly.Area), sr, exactRepPoint);
+                        if (exactAreaSqM < minGapSqM)
                         {
                             continue;
                         }
@@ -275,16 +305,16 @@ namespace GeometryQCAddIn.Core.Topology
                             OriginalParcelIds = new List<long>(),
                             CoveringParcelCount = 0,
                             ReconstructedFaceId = faceId,
-                            IssueAreaSqMeters = Math.Round(faceAreaSqM, areaDecimals, MidpointRounding.AwayFromZero),
-                            DetectionMethod = "ReconstructedTopologyFace",
+                            IssueAreaSqMeters = Math.Round(exactAreaSqM, areaDecimals, MidpointRounding.AwayFromZero),
+                            DetectionMethod = "ReconstructedTopologyFace + ExactCurveBoundary",
                             LayerName = defaultLayerName,
                             LayerUri = defaultLayerUri,
-                            Location = repPoint,
-                            IssueGeometry = facePoly,
-                            Value = Math.Round(faceAreaSqM, 4),
+                            Location = exactRepPoint,
+                            IssueGeometry = exactGapPoly,
+                            Value = Math.Round(exactAreaSqM, 4),
                             Unit = "m²",
                             Severity = nameof(IssueSeverity.Warning),
-                            Description = $"Reconstructed Face #{faceId}: Uncovered enclosed gap between parcels. Gap Area: {faceAreaSqM:F4} m²."
+                            Description = $"Reconstructed Face #{faceId}: Uncovered enclosed gap between parcels. Gap Area: {exactAreaSqM:F4} m²."
                         });
                     }
                 }
@@ -299,6 +329,145 @@ namespace GeometryQCAddIn.Core.Topology
             }
 
             return results;
+        }
+
+        private static Polygon? ExtractTrueCurveOverlapGeometry(
+            Polygon facePoly,
+            List<QCFeature> coveringParcels,
+            SpatialReference? sr,
+            double minOverlapSqM,
+            double minThickness)
+        {
+            try
+            {
+                Polygon? current = coveringParcels[0].Geometry;
+                for (int i = 1; i < coveringParcels.Count; i++)
+                {
+                    if (current == null || current.IsEmpty) return null;
+                    current = GeometryEngine.Instance.Intersection(current, coveringParcels[i].Geometry) as Polygon;
+                }
+
+                if (current == null || current.IsEmpty) return null;
+
+                var parts = GeometryEngine.Instance.MultipartToSinglePart(current);
+                var candidates = parts != null && parts.Count > 0
+                    ? parts.OfType<Polygon>().Where(p => !p.IsEmpty).ToList()
+                    : new List<Polygon> { current };
+
+                Polygon? bestMatch = null;
+                double bestInterArea = 0.0;
+
+                foreach (var cand in candidates)
+                {
+                    if (cand.Extent.Width < minThickness && cand.Extent.Height < minThickness) continue;
+                    var matchInter = GeometryEngine.Instance.Intersection(cand, facePoly) as Polygon;
+                    if (matchInter != null && !matchInter.IsEmpty)
+                    {
+                        double area = Math.Abs(matchInter.Area);
+                        if (area > bestInterArea)
+                        {
+                            bestInterArea = area;
+                            bestMatch = cand;
+                        }
+                    }
+                }
+
+                return bestMatch;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Polygon? ExtractTrueCurveGapGeometry(
+            Polygon facePoly,
+            GeometryQCContext context,
+            SpatialReference? sr,
+            double minGapSqM,
+            double minThickness)
+        {
+            try
+            {
+                double margin = Math.Max(minThickness * 20.0, UnitConverter.MetersToMapUnits(0.05, sr, facePoly.Extent.Center));
+                var searchEnv = EnvelopeBuilderEx.CreateEnvelope(
+                    facePoly.Extent.XMin - margin,
+                    facePoly.Extent.YMin - margin,
+                    facePoly.Extent.XMax + margin,
+                    facePoly.Extent.YMax + margin,
+                    sr);
+
+                var neighbors = context.SpatialIndex.QueryIntersects(searchEnv);
+                if (neighbors.Count == 0) return facePoly;
+
+                var neighborGeoms = neighbors.Select(n => (Geometry)n.Geometry).ToList();
+                var localUnion = neighborGeoms.Count == 1
+                    ? neighborGeoms[0] as Polygon
+                    : GeometryEngine.Instance.Union(neighborGeoms) as Polygon;
+                if (localUnion == null || localUnion.IsEmpty) return facePoly;
+
+                double pad = Math.Max(margin * 2.0, UnitConverter.MetersToMapUnits(1.0, sr, localUnion.Extent.Center));
+                var outerEnv = EnvelopeBuilderEx.CreateEnvelope(
+                    localUnion.Extent.XMin - pad,
+                    localUnion.Extent.YMin - pad,
+                    localUnion.Extent.XMax + pad,
+                    localUnion.Extent.YMax + pad,
+                    sr);
+                var outerBox = PolygonBuilderEx.CreatePolygon(outerEnv, sr);
+                var outerBoundary = GeometryEngine.Instance.Boundary(outerBox) as Polyline;
+
+                var diff = GeometryEngine.Instance.Difference(outerBox, localUnion) as Polygon;
+                if (diff != null && !diff.IsEmpty)
+                {
+                    var parts = GeometryEngine.Instance.MultipartToSinglePart(diff);
+                    var holes = parts != null && parts.Count > 0
+                        ? parts.OfType<Polygon>().Where(p => !p.IsEmpty).ToList()
+                        : new List<Polygon> { diff };
+
+                    Polygon? bestHole = null;
+                    double bestOverlapArea = 0.0;
+
+                    foreach (var hole in holes)
+                    {
+                        if (hole.Extent.Width < minThickness && hole.Extent.Height < minThickness) continue;
+
+                        // Ignore exterior space that touches the outer bounding box
+                        if (outerBoundary != null && !outerBoundary.IsEmpty &&
+                            GeometryEngine.Instance.Intersects(hole, outerBoundary))
+                        {
+                            continue;
+                        }
+
+                        var matchInter = GeometryEngine.Instance.Intersection(hole, facePoly) as Polygon;
+                        if (matchInter != null && !matchInter.IsEmpty)
+                        {
+                            double area = Math.Abs(matchInter.Area);
+                            if (area > bestOverlapArea)
+                            {
+                                bestOverlapArea = area;
+                                bestHole = hole;
+                            }
+                        }
+                    }
+
+                    if (bestHole != null)
+                    {
+                        return bestHole;
+                    }
+                }
+
+                // Fallback: subtract true-curve neighbor union from facePoly directly.
+                // If facePoly was only a curve-densification sliver inside localUnion, this returns empty (filtered out).
+                // If facePoly is a genuine uncovered gap (even if unclosed on one side), this preserves true-curve edges and keeps the gap.
+                var uncovered = GeometryEngine.Instance.Difference(facePoly, localUnion) as Polygon;
+                if (uncovered == null || uncovered.IsEmpty) return null;
+                if (uncovered.Extent.Width < minThickness && uncovered.Extent.Height < minThickness) return null;
+                return uncovered;
+            }
+            catch
+            {
+                return facePoly;
+            }
         }
 
         private static bool AreAllParcelsInSameDuplicateGroup(

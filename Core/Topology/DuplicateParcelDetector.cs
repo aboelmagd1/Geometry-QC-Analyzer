@@ -97,6 +97,12 @@ namespace GeometryQCAddIn.Core.Topology
                         continue;
                     }
 
+                    // Preserve segment/line type fidelity: a true-curve parcel (Arc/Bezier) and a straight-line parcel are not identical
+                    if (fA.Geometry.HasCurves != fB.Geometry.HasCurves)
+                    {
+                        continue;
+                    }
+
                     var repPoint = fA.Extent.Center;
                     double areaASqM = UnitConverter.MapUnitsToSqMeters(Math.Abs(fA.Area), sr, repPoint);
                     double areaBSqM = UnitConverter.MapUnitsToSqMeters(Math.Abs(fB.Area), sr, repPoint);
@@ -263,7 +269,43 @@ namespace GeometryQCAddIn.Core.Topology
                 if (d > maxDistMapUnits) maxDistMapUnits = d;
             }
 
+            // Sample interior points on curved segments (Arc / Bezier) so curve bulge differences are measured accurately
+            maxDistMapUnits = Math.Max(maxDistMapUnits, ComputeMaxCurveSegmentSampleDistance(polyA, boundaryB));
+            maxDistMapUnits = Math.Max(maxDistMapUnits, ComputeMaxCurveSegmentSampleDistance(polyB, boundaryA));
+
             return UnitConverter.MapUnitsToCentimeters(maxDistMapUnits, sr, samplePoint) / 100.0;
+        }
+
+        private static double ComputeMaxCurveSegmentSampleDistance(Polygon poly, Polyline oppositeBoundary)
+        {
+            if (!poly.HasCurves) return 0.0;
+
+            double maxDist = 0.0;
+            foreach (var part in poly.Parts)
+            {
+                foreach (var seg in part)
+                {
+                    if (!seg.IsCurve) continue;
+
+                    for (int s = 1; s <= 3; s++)
+                    {
+                        double ratio = s * 0.25;
+                        var curvePt = GeometryEngine.Instance.QueryPoint(
+                            seg,
+                            SegmentExtensionType.NoExtension,
+                            ratio,
+                            AsRatioOrLength.AsRatio);
+
+                        if (curvePt != null && !curvePt.IsEmpty)
+                        {
+                            double d = GeometryEngine.Instance.Distance(curvePt, oppositeBoundary);
+                            if (d > maxDist) maxDist = d;
+                        }
+                    }
+                }
+            }
+
+            return maxDist;
         }
 
         private static bool IsValidPolygon(Polygon? poly)
